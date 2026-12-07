@@ -1,40 +1,27 @@
 import {SearchIcon} from '@sanity/icons/Search'
 import {SyncIcon} from '@sanity/icons/Sync'
 import {TrashIcon} from '@sanity/icons/Trash'
-import {SettingsView, useSecrets} from '@sanity/studio-secrets'
 // Only layout props shared by @sanity/ui v3 and v4 are used here (`Flex` + `gap`).
 // v4 dropped `space` on Stack/Inline, which silently removed all spacing.
 import {Badge, Box, Button, Card, Dialog, Flex, Spinner, Text} from '@sanity/ui'
 import type {ReactElement} from 'react'
 import {useCallback, useEffect, useState} from 'react'
 import type {ObjectInputProps, Reference, ReferenceSchemaType} from 'sanity'
-import {set, unset, useClient} from 'sanity'
+import {set, unset} from 'sanity'
 
+import {useVimeoClient, useVimeoToken} from '../lib/studio'
 import {refreshSingleVideo} from '../lib/syncVimeoVideos'
+import {formatDate, formatDuration, pickThumbnail, privacyLabel, privacyTone} from '../utils/format'
 import type {VimeoVideo} from '../utils/types'
-import {
-  formatDate,
-  formatDuration,
-  pickThumbnail,
-  privacyLabel,
-  privacyTone,
-  VimeoVideoGrid,
-} from './VimeoVideoGrid'
-
-const NAMESPACE = 'vimeo'
-const SECRET_KEYS = [{key: 'accessToken', title: 'Vimeo Access Token'}]
-
-interface VimeoSecrets {
-  accessToken?: string
-}
+import {MissingTokenNotice, VimeoTokenSettings} from './VimeoTokenSettings'
+import {VimeoVideoGrid} from './VimeoVideoGrid'
 
 export function VimeoReferenceInput(
   props: ObjectInputProps<Reference, ReferenceSchemaType>,
 ): ReactElement {
   const {onChange, value} = props
-  const client = useClient({apiVersion: '2024-01-01'})
-  const {secrets, loading: secretsLoading} = useSecrets<VimeoSecrets>(NAMESPACE)
-  const accessToken = secrets?.accessToken
+  const client = useVimeoClient()
+  const {accessToken, loading: secretsLoading} = useVimeoToken()
 
   const [dialogOpen, setDialogOpen] = useState(false)
   const [showSettings, setShowSettings] = useState(false)
@@ -107,29 +94,7 @@ export function VimeoReferenceInput(
   }, [onChange])
 
   if (showSettings) {
-    return (
-      <SettingsView
-        title="Vimeo Credentials"
-        namespace={NAMESPACE}
-        keys={SECRET_KEYS}
-        onClose={() => setShowSettings(false)}
-      />
-    )
-  }
-
-  if (!secretsLoading && !accessToken) {
-    return (
-      <Card padding={3} border radius={2} tone="caution">
-        <Flex direction="column" gap={3}>
-          <Text size={1}>No Vimeo access token configured.</Text>
-          <Button
-            text="Configure Access Token"
-            tone="primary"
-            onClick={() => setShowSettings(true)}
-          />
-        </Flex>
-      </Card>
-    )
+    return <VimeoTokenSettings onClose={() => setShowSettings(false)} />
   }
 
   if (secretsLoading) {
@@ -139,6 +104,33 @@ export function VimeoReferenceInput(
       </Flex>
     )
   }
+
+  if (!accessToken) {
+    return (
+      <MissingTokenNotice
+        message="No Vimeo access token configured."
+        onConfigure={() => setShowSettings(true)}
+      />
+    )
+  }
+
+  // Rendered in every state below: the dialog portals out, so where it sits doesn't matter.
+  const picker = dialogOpen && (
+    <Dialog
+      id="vimeo-picker"
+      header="Select a Vimeo Video"
+      onClose={() => setDialogOpen(false)}
+      width={3}
+    >
+      <Box padding={4}>
+        <VimeoVideoGrid
+          onSelect={handleSelect}
+          selectedId={refId}
+          onConfigureToken={() => setShowSettings(true)}
+        />
+      </Box>
+    </Dialog>
+  )
 
   // Populated state
   if (refId) {
@@ -168,6 +160,7 @@ export function VimeoReferenceInput(
               />
             </Flex>
           </Flex>
+          {picker}
         </Card>
       )
     }
@@ -265,23 +258,7 @@ export function VimeoReferenceInput(
             )}
           </Flex>
         </Flex>
-
-        {dialogOpen && (
-          <Dialog
-            id="vimeo-picker"
-            header="Select a Vimeo Video"
-            onClose={() => setDialogOpen(false)}
-            width={3}
-          >
-            <Box padding={4}>
-              <VimeoVideoGrid
-                onSelect={handleSelect}
-                selectedId={refId}
-                onConfigureToken={() => setShowSettings(true)}
-              />
-            </Box>
-          </Dialog>
-        )}
+        {picker}
       </Card>
     )
   }
@@ -290,23 +267,7 @@ export function VimeoReferenceInput(
   return (
     <Flex direction="column" gap={3}>
       <Button text="Select Video" icon={SearchIcon} tone="primary" onClick={handleOpen} />
-
-      {dialogOpen && (
-        <Dialog
-          id="vimeo-picker"
-          header="Select a Vimeo Video"
-          onClose={() => setDialogOpen(false)}
-          width={3}
-        >
-          <Box padding={4}>
-            <VimeoVideoGrid
-              onSelect={handleSelect}
-              selectedId={refId}
-              onConfigureToken={() => setShowSettings(true)}
-            />
-          </Box>
-        </Dialog>
-      )}
+      {picker}
     </Flex>
   )
 }

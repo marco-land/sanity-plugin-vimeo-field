@@ -3,7 +3,6 @@ import {PlayIcon} from '@sanity/icons/Play'
 import {SearchIcon} from '@sanity/icons/Search'
 import {SyncIcon} from '@sanity/icons/Sync'
 import {TrashIcon} from '@sanity/icons/Trash'
-import {useSecrets} from '@sanity/studio-secrets'
 // Layout note: @sanity/ui v4 (Sanity Studio v6) dropped `space` on Stack/Inline
 // and `columns` on Grid in favour of `gap` / `gridTemplateColumns`. To stay
 // compatible with both v3 and v4 we only use props that exist in both:
@@ -11,16 +10,18 @@ import {useSecrets} from '@sanity/studio-secrets'
 import {Badge, Box, Button, Card, Flex, Grid, Spinner, Text, TextInput} from '@sanity/ui'
 import type {ReactElement} from 'react'
 import {useCallback, useEffect, useMemo, useState} from 'react'
-import {useClient} from 'sanity'
 
+import {useVimeoClient, useVimeoToken} from '../lib/studio'
 import {deleteStaleVideos, syncVimeoVideos} from '../lib/syncVimeoVideos'
+import {
+  formatDate,
+  formatDuration,
+  pickLowResVideo,
+  pickThumbnail,
+  privacyLabel,
+  privacyTone,
+} from '../utils/format'
 import type {VimeoVideo} from '../utils/types'
-
-const NAMESPACE = 'vimeo'
-
-interface VimeoSecrets {
-  accessToken?: string
-}
 
 interface VimeoVideoGridProps {
   onSelect?: (doc: VimeoVideo) => void
@@ -30,74 +31,6 @@ interface VimeoVideoGridProps {
   gap?: number
   showVideo?: boolean
   onConfigureToken?: () => void
-}
-
-export function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60)
-  const secs = seconds % 60
-  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`
-}
-
-export function formatDate(dateStr: string): string {
-  return new Date(dateStr).toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  })
-}
-
-export function pickThumbnail(sizes?: {width: number; height: number; link: string}[]) {
-  if (!sizes?.length) {
-    return null
-  }
-  const target = 295
-  let best = sizes[0]
-  let bestDiff = Math.abs(best.width - target)
-  for (const size of sizes) {
-    const diff = Math.abs(size.width - target)
-    if (diff < bestDiff) {
-      best = size
-      bestDiff = diff
-    }
-  }
-  return best
-}
-
-function pickLowResVideo(doc: VimeoVideo): string | null {
-  const files = doc.files
-  if (!files?.length) {
-    return null
-  }
-  const sorted = [...files].sort((a, b) => a.width - b.width)
-  return sorted[0].link
-}
-
-export function privacyTone(privacy?: string) {
-  switch (privacy) {
-    case 'anybody':
-      return 'positive'
-    case 'nobody':
-      return 'critical'
-    case 'unlisted':
-      return 'caution'
-    default:
-      return 'default'
-  }
-}
-
-export function privacyLabel(privacy?: string): string {
-  switch (privacy) {
-    case 'anybody':
-      return 'Public'
-    case 'nobody':
-      return 'Private'
-    case 'unlisted':
-      return 'Unlisted'
-    default:
-      return privacy ?? ''
-  }
 }
 
 const fillStyle = {
@@ -117,9 +50,8 @@ export function VimeoVideoGrid({
   showVideo = false,
   onConfigureToken,
 }: VimeoVideoGridProps): ReactElement {
-  const client = useClient({apiVersion: '2024-01-01'})
-  const {secrets} = useSecrets<VimeoSecrets>(NAMESPACE)
-  const accessToken = secrets?.accessToken
+  const client = useVimeoClient()
+  const {accessToken} = useVimeoToken()
 
   const [syncing, setSyncing] = useState(false)
   const [loadingVideos, setLoadingVideos] = useState(false)
@@ -162,7 +94,6 @@ export function VimeoVideoGrid({
         setSyncMessage(
           `Synced ${result.synced} video${result.synced === 1 ? '' : 's'}${staleSuffix}`,
         )
-        setTimeout(() => setSyncMessage(''), 4000)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Sync failed')
@@ -182,7 +113,6 @@ export function VimeoVideoGrid({
     try {
       const result = await deleteStaleVideos(client)
       setSyncMessage(`Deleted ${result.deleted} stale video${result.deleted === 1 ? '' : 's'}`)
-      setTimeout(() => setSyncMessage(''), 4000)
       setSkippedStale(result.skipped)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete stale videos')
@@ -194,6 +124,15 @@ export function VimeoVideoGrid({
   useEffect(() => {
     loadVideos()
   }, [loadVideos])
+
+  // Auto-dismiss the success message; the cleanup avoids updating an unmounted grid.
+  useEffect(() => {
+    if (!syncMessage) {
+      return undefined
+    }
+    const timeout = setTimeout(() => setSyncMessage(''), 4000)
+    return () => clearTimeout(timeout)
+  }, [syncMessage])
 
   const staleCount = useMemo(() => videos.filter((v) => v.stale).length, [videos])
 
