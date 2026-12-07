@@ -1,27 +1,11 @@
 import type {SanityClient} from 'sanity'
 
-interface VimeoSize {
-  width: number
-  height: number
-  link: string
-}
-
-interface VimeoProgressive {
-  type: string
-  rendition: string
-  width: number
-  height: number
-  link: string
-}
-
-interface VimeoFile {
-  quality: string
-  type: string
-  width: number
-  height: number
-  link: string
-  size: number
-}
+import type {
+  VimeoVideo,
+  VimeoVideoFile,
+  VimeoVideoPlay,
+  VimeoVideoSize,
+} from '../utils/types'
 
 interface VimeoApiVideo {
   uri: string
@@ -30,13 +14,9 @@ interface VimeoApiVideo {
   width: number
   height: number
   privacy?: {view?: string}
-  pictures: {sizes: VimeoSize[]}
-  files?: VimeoFile[]
-  play?: {
-    progressive?: VimeoProgressive[]
-    dash?: {link: string}
-    hls?: {link: string}
-  }
+  pictures: {sizes: VimeoVideoSize[]}
+  files?: VimeoVideoFile[]
+  play?: VimeoVideoPlay
 }
 
 interface VimeoPageResponse {
@@ -63,7 +43,30 @@ function extractVimeoId(uri: string): string {
   return match[1]
 }
 
-function mapVideoToDocument(video: VimeoApiVideo) {
+type Transaction = ReturnType<SanityClient['transaction']>
+
+const API_FIELDS = 'uri,name,duration,width,height,pictures,files,play,privacy.view'
+const BATCH_SIZE = 25
+const BASE_URL = 'https://api.vimeo.com'
+
+/** Applies `apply` to every item, committing one transaction per `BATCH_SIZE` items. */
+async function commitInBatches<T>(
+  client: SanityClient,
+  items: T[],
+  apply: (transaction: Transaction, item: T) => void,
+): Promise<void> {
+  for (let i = 0; i < items.length; i += BATCH_SIZE) {
+    const transaction = client.transaction()
+    for (const item of items.slice(i, i + BATCH_SIZE)) {
+      apply(transaction, item)
+    }
+    await transaction.commit()
+  }
+}
+
+// Array items keep `_type: 'object'` so the Studio can render them; plain nested
+// objects (`pictures`, `play`, `dash`, `hls`) don't need one.
+function mapVideoToDocument(video: VimeoApiVideo): VimeoVideo {
   const vimeoId = extractVimeoId(video.uri)
 
   return {
@@ -74,11 +77,10 @@ function mapVideoToDocument(video: VimeoApiVideo) {
     duration: video.duration,
     width: video.width,
     height: video.height,
-    privacy: video.privacy?.view ?? undefined,
+    privacy: video.privacy?.view,
     lastSynced: new Date().toISOString(),
     pictures: video.pictures
       ? {
-        _type: 'object' as const,
         sizes: video.pictures.sizes?.map((s) => ({
           _type: 'object' as const,
           _key: `${s.width}x${s.height}`,
@@ -102,7 +104,6 @@ function mapVideoToDocument(video: VimeoApiVideo) {
       : undefined,
     play: video.play
       ? {
-        _type: 'object' as const,
         progressive: video.play.progressive?.map((p) => ({
           _type: 'object' as const,
           _key: `${p.rendition}-${p.width}x${p.height}`,
@@ -112,18 +113,12 @@ function mapVideoToDocument(video: VimeoApiVideo) {
           height: p.height,
           link: p.link,
         })),
-        dash: video.play.dash
-          ? {_type: 'object' as const, link: video.play.dash.link}
-          : undefined,
-        hls: video.play.hls ? {_type: 'object' as const, link: video.play.hls.link} : undefined,
+        dash: video.play.dash ? {link: video.play.dash.link} : undefined,
+        hls: video.play.hls ? {link: video.play.hls.link} : undefined,
       }
       : undefined,
   }
 }
-
-const API_FIELDS = 'uri,name,duration,width,height,created_time,pictures,files,play,privacy.view'
-const BATCH_SIZE = 25
-const BASE_URL = 'https://api.vimeo.com'
 
 async function fetchAllVideos(accessToken: string): Promise<VimeoApiVideo[]> {
   const allVideos: VimeoApiVideo[] = []
@@ -152,40 +147,31 @@ export async function syncVimeoVideos(
   client: SanityClient,
 ): Promise<SyncResult> {
   const errors: string[] = []
-  let synced = 0
+  const docs: VimeoVideo[] = []
 
-  const videos = await fetchAllVideos(accessToken)
-  const freshIds = new Set<string>()
-
-  for (let i = 0; i < videos.length; i += BATCH_SIZE) {
-    const batch = videos.slice(i, i + BATCH_SIZE)
-    const transaction = client.transaction()
-    for (const video of batch) {
-      try {
-        const doc = mapVideoToDocument(video)
-        transaction.createOrReplace(doc)
-        freshIds.add(doc._id)
-        synced++
-      } catch (err) {
-        errors.push(err instanceof Error ? err.message : String(err))
-      }
+  for (const video of await fetchAllVideos(accessToken)) {
+    try {
+      docs.push(mapVideoToDocument(video))
+    } catch (err) {
+      errors.push(err instanceof Error ? err.message : String(err))
     }
-    await transaction.commit()
   }
 
+  await commitInBatches(client, docs, (tx, doc) => tx.createOrReplace(doc))
+
+  // A video that failed to map has an unknown ID, so its existing document can't be
+  // told apart from a deleted one. Only mark stale when the Vimeo listing is complete.
+  if (errors.length > 0) {
+    return {synced: docs.length, stale: 0, errors}
+  }
+
+  const freshIds = new Set(docs.map((doc) => doc._id))
   const existingIds = await client.fetch<string[]>('*[_type == "vimeoVideo"]._id')
   const staleIds = existingIds.filter((id) => !freshIds.has(id))
 
-  for (let i = 0; i < staleIds.length; i += BATCH_SIZE) {
-    const batch = staleIds.slice(i, i + BATCH_SIZE)
-    const transaction = client.transaction()
-    for (const id of batch) {
-      transaction.patch(id, {set: {stale: true}})
-    }
-    await transaction.commit()
-  }
+  await commitInBatches(client, staleIds, (tx, id) => tx.patch(id, {set: {stale: true}}))
 
-  return {synced, stale: staleIds.length, errors}
+  return {synced: docs.length, stale: staleIds.length, errors}
 }
 
 /**
@@ -205,14 +191,7 @@ export async function deleteStaleVideos(client: SanityClient): Promise<DeleteSta
     .filter((doc) => doc.referenceCount > 0)
     .map(({id, name}) => ({id, name}))
 
-  for (let i = 0; i < deletable.length; i += BATCH_SIZE) {
-    const batch = deletable.slice(i, i + BATCH_SIZE)
-    const transaction = client.transaction()
-    for (const doc of batch) {
-      transaction.delete(doc.id)
-    }
-    await transaction.commit()
-  }
+  await commitInBatches(client, deletable, (tx, doc) => tx.delete(doc.id))
 
   return {deleted: deletable.length, skipped}
 }

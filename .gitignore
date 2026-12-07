@@ -61,3 +61,5 @@ dist
 
 
 /.claude/*.local.json
+# TypeScript incremental build info
+*.tsbuildinfo
