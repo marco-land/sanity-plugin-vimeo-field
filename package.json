@@ -23,14 +23,10 @@
   "exports": {
     ".": {
       "source": "./src/index.ts",
-      "import": "./dist/index.js",
-      "require": "./dist/index.cjs",
       "default": "./dist/index.js"
     },
     "./package.json": "./package.json"
   },
-  "main": "./dist/index.cjs",
-  "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "files": [
     "dist",
@@ -45,12 +41,12 @@
   },
   "dependencies": {
     "@sanity/icons": "^5",
-    "@sanity/studio-secrets": "^4.0.2"
+    "@sanity/studio-secrets": "^5.0.1",
+    "@sanity/ui": ">=3"
   },
   "devDependencies": {
-    "@sanity/pkg-utils": "^10",
-    "@sanity/plugin-kit": "^4",
-    "@sanity/ui": "^3",
+    "@sanity/pkg-utils": "^14.3.5",
+    "@sanity/plugin-kit": "^12.0.0",
     "@semantic-release/git": "^10.0.1",
     "@types/react": "^19",
     "@typescript-eslint/eslint-plugin": "^8",
@@ -60,25 +56,33 @@
     "eslint-plugin-react": "^7.33.2",
     "eslint-plugin-react-hooks": "^4.6.0",
     "eslint-plugin-simple-import-sort": "^12.1.1",
-    "react": "^19",
-    "react-dom": "^19",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "react-is": "^19",
-    "sanity": "^5",
+    "sanity": "^7.0.0",
     "semantic-release": "^25.0.3",
-    "styled-components": "^6",
-    "typescript": "^5.3.3"
+    "styled-components": "^6.7.0",
+    "typescript": "^6.0.3"
   },
   "peerDependencies": {
-    "@sanity/ui": ">=3",
-    "react": ">=18",
-    "sanity": ">=5"
+    "react": "^19.2.2",
+    "sanity": "^6.27.0 || ^7.0.0"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12"
   },
   "sanityPlugin": {
     "verifyPackage": {
+      "bannedFiles": false,
+      "oxfmt": false,
+      "oxlint": false,
       "sanityV2Json": false
+    }
+  },
+  "publishConfig": {
+    "exports": {
+      ".": "./dist/index.js",
+      "./package.json": "./package.json"
     }
   }
 }
