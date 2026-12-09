@@ -6,7 +6,7 @@ Do not add Co-Authored-By lines to commit messages.
 
 ## Overview
 
-Sanity Studio v5 plugin that syncs Vimeo videos into Sanity as first-class `vimeoVideo` documents and provides a custom reference field with a visual picker. Videos are fetched from the Vimeo API and stored/updated via `createOrReplace`.
+Sanity Studio v6/v7 plugin that syncs Vimeo videos into Sanity as first-class `vimeoVideo` documents and provides a custom reference field with a visual picker. Videos are fetched from the Vimeo API and stored/updated via `createOrReplace`.
 
 ## Commands
 
@@ -55,6 +55,9 @@ Built with `@sanity/plugin-kit` and `@sanity/pkg-utils`. Entry point: `src/index
 
 ## Notes
 
-- `sanityPlugin.verifyPackage.sanityV2Json: false` — the Studio v2 compatibility shim (`sanity.json`, `v2-incompatible.js`) was removed; the plugin requires Studio v5+.
-- ESLint stays on 8 with `.eslintrc`: plugin-kit's verify step drives ESLint with eslintrc-style options, and `eslint-config-sanity` ships only the legacy format.
-- Build output goes to `dist/` (CJS + ESM + types).
+- Requires Sanity Studio v6.27+ or v7, React 19.2.2+ and Node.js 22.12+ (`@sanity/studio-secrets` 5 has the same floor).
+- `@sanity/ui` is a regular dependency on `^4` (plugin-kit rejects it in `peerDependencies`); keep the range matching the Studio's (`sanity` 7 uses `^4.4.16`) so it dedupes.
+- `sanityPlugin.verifyPackage.sanityV2Json: false` — the Studio v2 compatibility shim (`sanity.json`, `v2-incompatible.js`) was removed.
+- `verifyPackage.oxlint`/`oxfmt`/`bannedFiles` are `false`: plugin-kit 12 defaults to oxlint/oxfmt, but this repo keeps ESLint.
+- ESLint stays on 8 with `.eslintrc`: `eslint-config-sanity` ships only the legacy format.
+- Build output goes to `dist/` (ESM only + types); there is no CommonJS build.

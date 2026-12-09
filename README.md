@@ -17,7 +17,7 @@ npm install sanity-plugin-vimeo-field
 pnpm add sanity-plugin-vimeo-field
 ```
 
-> **Requires Sanity Studio v6.27+ or v7** and React 19.2+.
+> **Requires Sanity Studio v6.27+ or v7** and React 19.2.2+.
 
 ## Setup
 

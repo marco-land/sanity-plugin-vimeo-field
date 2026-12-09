@@ -42,7 +42,7 @@
   "dependencies": {
     "@sanity/icons": "^5",
     "@sanity/studio-secrets": "^5.0.1",
-    "@sanity/ui": ">=3"
+    "@sanity/ui": "^4"
   },
   "devDependencies": {
     "@sanity/pkg-utils": "^14.3.5",
